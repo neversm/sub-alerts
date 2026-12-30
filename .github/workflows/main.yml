@@ -1,0 +1,75 @@
+# Indeed "Substitute Teacher" alert — runs on GitHub's free servers.
+# Paste this whole file into: Actions tab -> "set up a workflow yourself".
+
+name: Substitute Teacher Alerts
+
+on:
+  schedule:
+    - cron: "7 0,6,12,18 * * *"  # every 6 hours: about 6 AM, noon, 6 PM, midnight Central
+  workflow_dispatch:              # adds a "Run workflow" button for testing
+
+permissions:
+  contents: write   # lets it save seen_jobs.json back to the repo
+  actions: write    # lets it keep the schedule from being auto-paused
+
+concurrency:
+  group: job-alert
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    env:
+      # ======== YOUR SETTINGS (edit these) ========
+      # Searches all of Illinois, plus six cities as backup so every corner is covered.
+      LOCATIONS: "Illinois; Rockford, IL; Joliet, IL; Peoria, IL; Springfield, IL; Champaign, IL; Mount Vernon, IL"
+      RADIUS_MILES: "100"
+      ONLY_STATES: "IL"                    # drop anything outside Illinois
+      EXCLUDE_CITIES: "Chicago"            # skip the city of Chicago (suburbs still included)
+      WATCH_LABEL: "Illinois (not Chicago)"
+      SEARCH_PHRASES: "Substitute Teacher" # exact phrase(s); several? separate with ;
+      TITLE_ONLY: "false"                  # "true" = only when the phrase is in the job title
+      MAX_ALERTS_PER_RUN: "15"             # more than this at once -> one "+N more" summary
+      HEARTBEAT_HOUR: "6"                  # daily silent "still running" ping; "off" to stop
+      TIMEZONE: "America/Chicago"
+      # ---- matched to the 6-hour schedule (no need to change) ----
+      HOURS_BACK: "12"
+      RESULTS_PER_SEARCH: "500"
+      FAIL_ALERT_AFTER: "2"                # warn after 2 failed checks in a row (~12 hours)
+      # ============================================
+      NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+      NTFY_TOKEN: ${{ secrets.NTFY_TOKEN }}
+      DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Install
+        run: pip install --quiet "python-jobspy>=1.5,<2"
+
+      - name: Check Indeed and send alerts
+        run: python monitor.py
+
+      - name: Remember which jobs were already sent
+        if: always()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add seen_jobs.json 2>/dev/null || exit 0
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m "Update seen jobs" --quiet
+          for i in 1 2 3; do git pull --rebase --quiet && git push --quiet && break; sleep 5; done
+
+      - name: Keep the schedule from being paused after 60 days
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          WF="${GITHUB_WORKFLOW_REF%%@*}"; WF="${WF##*/}"
+          gh api -X PUT "repos/${GITHUB_REPOSITORY}/actions/workflows/${WF}/enable" || true
