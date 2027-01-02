@@ -1,9 +1,5 @@
 {
- "alerts_log": [
-  "2026-12-31T23:26:25.348093+00:00",
-  "2026-12-31T23:26:25.348093+00:00",
-  "2026-12-31T23:26:25.348093+00:00"
- ],
+ "alerts_log": [],
  "consecutive_failures": 0,
  "failure_alert_sent": false,
  "last_heartbeat": "2027-01-01",
